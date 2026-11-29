@@ -1264,12 +1264,12 @@ $('romFile').onchange = e => {
     const ok = (hash === EXPECTED_ROM_SHA256);
     if (hashEl) {
       if (ok) {
-        hashEl.innerHTML = '<span style="color:#008800; font-weight:bold;">[検証一致]</span> かまいたちの夜 (SFC 日本版 / SHA-256: ' + hash.slice(0, 16) + '...)';
+        hashEl.innerHTML = '<span style="color:#008800; font-weight:bold;">[検証一致]</span> かまいたちの夜 (SHA-256: ' + hash.slice(0, 16) + '...)';
       } else {
         hashEl.innerHTML = '<span style="color:#cc0000; font-weight:bold;">[不一致]</span> SHA-256: ' + hash;
       }
     }
-    $('status').textContent = ok ? 'ROM を正常に認識しました。' : '警告: 指定されたROMのハッシュが公式日本版と一致しません。';
+    $('status').textContent = ok ? 'ROM を正常に認識しました。' : '警告: 指定されたROMのハッシュが公式版と一致しません。';
     $('status').style.color = ok ? '#008800' : '#cc0000';
   }).catch(err => {
     if (hashEl) hashEl.textContent = '読み込みエラー: ' + err.message;
