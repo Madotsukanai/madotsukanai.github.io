@@ -7,9 +7,9 @@ const ENDING_NAMES = {
   0x01: '解決編「必死の体当たり」', 0x02: '解決編「おまじない」',
   0x03: '解決編「一本背負い」', 0x04: '失敗編「俊夫の自殺」',
   0x05: '失敗編「彼女が美樹本を……」', 0x06: '失敗編「彼女にストックで……」',
-  0x07: '失敗編「廊下で人影に……」', 0x08: '失敗編「彼女を階段から……」',
+  0x07: '失敗編「廊下で人影に……」', 0x08: '失敗編「彼女の部屋で……」',
   0x09: '失敗編「彼女をモップで……」', 0x0A: '失敗編「鍵をはずして眠りに……」',
-  0x0B: '失敗編「彼女の部屋で……」', 0x0C: '大阪編「社長やってますわ」',
+  0x0B: '失敗編「彼女を階段から……」', 0x0C: '大阪編「社長やってますわ」',
   0x0D: '雪の迷路編', 0x0E: 'スパイ解決編「伝説のスパイ」',
   0x0F: 'スパイ失敗編「春子に……」', 0x10: 'スパイ失敗編「みどりに……」',
   0x11: 'スパイ失敗編「風の中の銃声」', 0x12: '悪霊編「目が覚めたなら」',
@@ -195,6 +195,32 @@ function decodeChoices(rom) {
         const c = readChar();
         if (c < 0x1000) {
           out += CHARMAP[c] !== undefined ? CHARMAP[c] : '';
+          continue;
+        }
+        if (c === 0x1024) {
+          // NEW CHAPTER: an option pointer can open with a chapter marker
+          // (e.g. choice 41 B); the menu label is the page AFTER the chapter
+          // title, so skip the marker's page up to its end (0x1025/0x1015).
+          const mc = meta[c & 0xFF];
+          const nac = mc & 3;
+          let atc = mc >> 2;
+          for (let j = 0; j < nac; j++) {
+            if (atc & 1) skipBits(24); else readChar();
+            atc >>>= 1;
+          }
+          for (let j = 0; j < 300; j++) {
+            const c2 = readChar();
+            if (c2 === 0x1025 || c2 === 0x1015) break;
+            if (c2 >= 0x1000) {
+              const m2 = meta[c2 & 0xFF];
+              const na2 = m2 & 3;
+              let at2 = m2 >> 2;
+              for (let j2 = 0; j2 < na2; j2++) {
+                if (at2 & 1) skipBits(24); else readChar();
+                at2 >>>= 1;
+              }
+            }
+          }
           continue;
         }
         if (c === 0x1015 || c === 0x1025) {
