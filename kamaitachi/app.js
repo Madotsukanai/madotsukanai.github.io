@@ -228,7 +228,8 @@ function decodeChoices(rom) {
           break;
         }
         if (PUNCT[c] !== undefined) { out += PUNCT[c]; continue; }
-        if (c === 0x101B) { out += '\u0001'; continue; }
+        // 0x1000 = SE/wait marker; invisible in menu labels (e.g. choice 44
+        // 「すべすべだね」 has one between every character)
         if (c === 0x101C) { out += '\u0002'; continue; }
         if (c === 0x101E) { out += '\u0004'; continue; } // first name input
         if (c === 0x101D) { out += '\u0005'; continue; } // second name input
