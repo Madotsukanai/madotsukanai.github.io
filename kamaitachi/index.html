@@ -27,6 +27,34 @@
     background-image: linear-gradient(135deg, #f8e08a 0%, #f0c640 45%, #d9a521 100%);
     background-attachment: fixed;
   }
+  /* 金のしおり: 元ゲームの演出を再現。斜めの黄色い帯が一定間隔で左から右へ走る
+     (元は3.8秒周期で、約1.7秒待機 → 帯が通過 → 待機) */
+  body.bg-gold::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100%;
+    z-index: -1;            /* 背景の上・コンテンツの下 */
+    pointer-events: none;
+    /* 120deg = 右上がりの斜めの帯。縁は硬く、中心に明るい芯を持たせる */
+    background: linear-gradient(120deg,
+      transparent 0, transparent calc(50% - 130px),
+      rgba(255, 238, 90, 0.34) calc(50% - 130px), rgba(255, 238, 90, 0.34) calc(50% - 45px),
+      rgba(255, 248, 150, 0.52) calc(50% - 45px), rgba(255, 248, 150, 0.52) calc(50% + 45px),
+      rgba(255, 238, 90, 0.34) calc(50% + 45px), rgba(255, 238, 90, 0.34) calc(50% + 130px),
+      transparent calc(50% + 130px), transparent 100%);
+    transform: translateX(calc(-50vw - 50vh - 200px));
+    animation: gold-shine 3.8s linear infinite;
+  }
+  @keyframes gold-shine {
+    0%, 42% { transform: translateX(calc(-50vw - 50vh - 200px)); }  /* 画面の左外で待機 */
+    61%, 100% { transform: translateX(calc(50vw + 50vh + 200px)); } /* 右外へ通過して待機 */
+  }
+  @media (prefers-reduced-motion: reduce) {
+    body.bg-gold::before { animation: none; background: none; }
+  }
   .center {
     text-align: center;
   }
