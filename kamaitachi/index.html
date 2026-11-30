@@ -370,6 +370,9 @@
   .bbs-badge { font-size: 11px; background: #cc0000; color: #ffffff; padding: 0 5px; margin-left: 4px; border-radius: 2px; }
   .bbs-body { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
   .bbs-more { margin-top: 6px; font-size: 13px; }
+  .bbs [hidden] { display: none !important; }
+  .bbs-controls { margin-top: 6px; }
+  .bbs-controls label { font-size: 12px; color: #555555; }
   footer {
     margin-top: 30px;
     padding: 15px 0;
@@ -508,7 +511,11 @@
   </form>
   <div class="bbs-msg" id="bbsMsg"></div>
   <div id="bbsList"></div>
-  <button type="button" class="bbs-more" id="bbsMore" hidden>さらに読み込む</button>
+  <div class="row bbs-controls" id="bbsControls">
+    <button type="button" class="bbs-more" id="bbsMore" hidden>さらに読み込む</button>
+    <label><input type="checkbox" id="bbsAuto" checked> 1分ごとに自動更新</label>
+    <span class="bbs-count" id="bbsAutoStatus"></span>
+  </div>
 </section>
 
 <div class="bgm-bar" id="bgmBar" hidden>

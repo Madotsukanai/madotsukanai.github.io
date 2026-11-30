@@ -9,9 +9,14 @@
   const form = $('bbsForm'), nameEl = $('bbsName'), bodyEl = $('bbsBody'), hpEl = $('bbsHp');
   const sendBtn = $('bbsSend'), countEl = $('bbsCount'), msgEl = $('bbsMsg');
   const listEl = $('bbsList'), moreBtn = $('bbsMore');
+  const controlsEl = $('bbsControls'), autoEl = $('bbsAuto'), autoStatusEl = $('bbsAutoStatus');
   const NAME_KEY = 'kamaitachi_bbs_name';
+  const AUTO_MS = 60 * 1000;
   let cursor = null;
-  let loading = false;
+  let busy = false;
+  let pending = null;
+  let nextAt = 0;
+  let flash = '', flashUntil = 0;
 
   const say = (text, isErr) => {
     msgEl.textContent = text || '';
@@ -21,6 +26,7 @@
   if (!API) {
     form.hidden = true;
     moreBtn.hidden = true;
+    controlsEl.hidden = true;
     say('掲示板はまだ設定されていません（site/bbs-config.js の BBS_API を設定してください）。', true);
     return;
   }
@@ -40,6 +46,7 @@
   const addPost = p => {
     const box = document.createElement('div');
     box.className = 'bbs-post';
+    if (p.id) box.dataset.id = p.id;
     const head = document.createElement('div');
     head.className = 'bbs-head';
     const nm = document.createElement('span');
@@ -62,28 +69,79 @@
     body.textContent = p.body; // textContent なので HTML は解釈されない
     box.append(head, body);
     listEl.append(box);
+    return box;
   };
 
-  async function load(reset) {
-    if (loading) return;
-    loading = true;
+  // mode: 'reset' (最新ページに差し替え) / 'more' (続きを追加) / 'refresh' (新着だけ先頭に追加)
+  async function load(mode) {
+    if (busy) {
+      if (mode !== 'more' || !pending) pending = mode;
+      return;
+    }
+    busy = true;
     try {
-      if (reset) { cursor = null; }
-      const q = cursor ? '?cursor=' + encodeURIComponent(cursor) : '';
+      const isMore = mode === 'more';
+      const q = isMore && cursor ? '?cursor=' + encodeURIComponent(cursor) : '';
       const res = await fetch(API + '/posts' + q);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
-      if (reset) listEl.replaceChildren();
-      (data.posts || []).forEach(addPost);
-      cursor = data.cursor || null;
-      moreBtn.hidden = !cursor;
-      if (reset && !(data.posts || []).length) say('まだ書き込みがありません。', false);
-      else if (reset) say('', false);
+      const posts = data.posts || [];
+      if (mode === 'reset') {
+        listEl.replaceChildren();
+        posts.forEach(addPost);
+        cursor = data.cursor || null;
+        moreBtn.hidden = !cursor;
+        if (!posts.length) say('まだ書き込みがありません。', false);
+        else say('', false);
+      } else if (isMore) {
+        posts.forEach(addPost);
+        cursor = data.cursor || null;
+        moreBtn.hidden = !cursor;
+      } else {
+        const wasEmpty = !listEl.children.length;
+        const ids = new Set([...listEl.children].map(el => el.dataset.id).filter(Boolean));
+        const fresh = posts.filter(p => p.id && !ids.has(p.id));
+        fresh.reverse().forEach(p => listEl.prepend(addPost(p)));
+        if (wasEmpty) {
+          cursor = data.cursor || null;
+          moreBtn.hidden = !cursor;
+        }
+        if (fresh.length) {
+          flash = '新着 ' + fresh.length + '件';
+          flashUntil = Date.now() + 4000;
+        }
+      }
     } catch (e) {
-      say('書き込みを読み込めませんでした。', true);
+      if (mode === 'refresh') {
+        flash = '更新できませんでした';
+        flashUntil = Date.now() + 4000;
+      } else {
+        say('書き込みを読み込めませんでした。', true);
+      }
     } finally {
-      loading = false;
+      busy = false;
+      if (pending) {
+        const next = pending;
+        pending = null;
+        await load(next);
+      }
     }
+  }
+
+  const arm = () => { nextAt = Date.now() + AUTO_MS; };
+  function paintStatus() {
+    if (!autoEl || !autoStatusEl) return;
+    const sec = autoEl.checked ? Math.max(0, Math.ceil((nextAt - Date.now()) / 1000)) : -1;
+    const base = sec < 0 ? '自動更新 停止中' : '次回更新まで ' + sec + '秒';
+    const f = Date.now() < flashUntil ? flash : '';
+    autoStatusEl.textContent = f ? f + '（' + base + '）' : base;
+  }
+  function tick() {
+    if (autoEl.checked && Date.now() >= nextAt) {
+      arm();
+      load('refresh');
+    }
+    paintStatus();
   }
 
   bodyEl.addEventListener('input', () => {
@@ -113,7 +171,7 @@
       bodyEl.value = '';
       countEl.textContent = '0 / ' + bodyEl.maxLength;
       say('投稿しました。', false);
-      await load(true);
+      await load('reset');
     } catch (e) {
       say('投稿に失敗しました。', true);
     } finally {
@@ -121,7 +179,20 @@
     }
   });
 
-  moreBtn.addEventListener('click', () => load(false));
+  moreBtn.addEventListener('click', () => load('more'));
   countEl.textContent = '0 / ' + bodyEl.maxLength;
-  load(true);
+  if (autoEl) {
+    arm();
+    autoEl.addEventListener('change', () => {
+      arm();
+      flash = ''; flashUntil = 0;
+      paintStatus();
+    });
+    setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) tick();
+    });
+    paintStatus();
+  }
+  load('reset');
 })();
