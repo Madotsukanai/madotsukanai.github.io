@@ -101,7 +101,7 @@ if (typeof document !== 'undefined') (function () {
     62: '疑心暗鬼（BGM 09と同名）'
   };
   for (let i = 33; i <= 41; i++) EXTRA_NOTES[i] = '効果音';
-  for (let i = 58; i <= 60; i++) EXTRA_NOTES[i] = '効果音';
+  for (let i = 58; i <= 59; i++) EXTRA_NOTES[i] = '効果音';
   // 無音の曲番号は一覧から除外する。
   const HIDDEN = new Set([22, 47, 67]);
   const LISTED = new Set(TRACK_LIST.map(t => t[0]).filter(n => n !== null));
