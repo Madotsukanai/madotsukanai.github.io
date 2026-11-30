@@ -132,15 +132,26 @@ if (typeof document !== 'undefined') (function () {
   function songLabel(n) { return SONG_NAME.get(n) || ('BGM ' + String(n).padStart(2, '0')); }
   let ctx = null, node = null, rom = null, loaded = false, loading = null, playingSong = -1;
   let readyResolve = null, readyReject = null;
-  let paused = false;
+  let paused = false, playingKind = 'bgm';
+  const VOL_KEY = 'kamaitachi.bgmVolume';
 
-  function status(t, err) { const s = $('bgmStatus'); s.textContent = t; s.style.color = err ? '#ff8a80' : ''; }
-  function setEnabled(on) { ['bgmTrack', 'bgmPlay', 'bgmStop', 'bgmFade'].forEach(id => { $(id).disabled = !on; }); if (!on) setPauseUi(false); }
+  function status(t, err, kind) {
+    const s = $((kind || playingKind) === 'sfx' ? 'sfxStatus' : 'bgmStatus');
+    s.textContent = t;
+    s.style.color = err ? '#ff8a80' : '';
+  }
+  function otherKind(kind) { return kind === 'sfx' ? 'bgm' : 'sfx'; }
+  function setEnabled(on) {
+    ['bgmTrack', 'bgmPlay', 'bgmStop', 'bgmFade', 'sfxTrack', 'sfxPlay', 'sfxStop', 'sfxFade'].forEach(id => { $(id).disabled = !on; });
+    if (!on) setPauseUi(false);
+  }
   // 一時停止ボタンの表示と有効/無効（再生中のみ押せる）
   function setPauseUi(canPause) {
-    const b = $('bgmPause');
-    b.disabled = !canPause;
-    b.textContent = paused ? '\u25B6 \u518D\u958B' : '\u23F8 \u4E00\u6642\u505C\u6B62';
+    ['bgmPause', 'sfxPause'].forEach(id => {
+      const b = $(id);
+      b.disabled = !canPause;
+      b.textContent = paused ? '\u25B6 \u518D\u958B' : '\u23F8 \u4E00\u6642\u505C\u6B62';
+    });
   }
   async function resumeIfPaused() {
     if (paused && ctx) { await ctx.resume(); }
@@ -162,7 +173,11 @@ if (typeof document !== 'undefined') (function () {
   function onMessage(e) {
     const m = e.data;
     if (m.type === 'ready') { loaded = true; if (readyResolve) readyResolve(); }
-    else if (m.type === 'playing') { playingSong = m.song; paused = false; setPauseUi(true); status('再生中: ' + songLabel(m.song)); }
+    else if (m.type === 'playing') {
+      playingSong = m.song; paused = false; setPauseUi(true);
+      status('', false, otherKind(playingKind));
+      status('再生中: ' + songLabel(m.song), false, playingKind);
+    }
     else if (m.type === 'stopped') { playingSong = -1; paused = false; setPauseUi(false); status('停止'); }
     else if (m.type === 'fading') { status('フェードアウト中…'); }
     else if (m.type === 'error') {
@@ -201,16 +216,28 @@ if (typeof document !== 'undefined') (function () {
     if (pct <= 100) { const v = pct / 100; return v * v * 2; }
     return 2 + (pct - 100) / 50;
   }
+  function applyVolume(src) {
+    const val = $(src).value;
+    $(src === 'bgmVol' ? 'sfxVol' : 'bgmVol').value = val;
+    if (node) node.port.postMessage({ type: 'vol', v: volume() });
+    try { localStorage.setItem(VOL_KEY, val); } catch (e) { /* 無視 */ }
+  }
 
-  async function play() {
+  async function play(kind) {
     if (!rom) return;
+    const id = kind === 'sfx' ? 'sfxTrack' : 'bgmTrack';
+    const song = Number($(id).value);
+    if (!Number.isFinite(song)) return;
     try {
       paused = false;
+      playingKind = kind;
       await ensureAudio();
-      status('曲を読み込み中…');
-      node.port.postMessage({ type: 'play', song: Number($('bgmTrack').value) });
-    } catch (err) { status('エラー: ' + err.message, true); }
+      status(kind === 'sfx' ? '効果音を読み込み中…' : '曲を読み込み中…', false, kind);
+      node.port.postMessage({ type: 'play', song });
+    } catch (err) { status('エラー: ' + err.message, true, kind); }
   }
+  async function stop() { if (node && loaded) { await resumeIfPaused(); node.port.postMessage({ type: 'stop' }); } }
+  async function fade() { if (node && loaded && playingSong >= 0) { await resumeIfPaused(); setPauseUi(true); node.port.postMessage({ type: 'fade' }); } }
 
   function init() {
     const sel = $('bgmTrack');
@@ -230,44 +257,53 @@ if (typeof document !== 'undefined') (function () {
       g.appendChild(o);
     });
     sel.appendChild(g);
-    const gs = document.createElement('optgroup');
-    gs.label = '効果音';
+    sel.value = String(TRACK_LIST[0][0]);
+
+    const sfxSel = $('sfxTrack');
     SFX_LIST.forEach(([song, name]) => {
       const o = document.createElement('option');
       o.value = String(song);
       o.textContent = extraText([song, name]);
-      gs.appendChild(o);
+      sfxSel.appendChild(o);
     });
-    sel.appendChild(gs);
-    sel.value = String(TRACK_LIST[0][0]);
-    $('bgmPlay').onclick = play;
-    sel.onchange = () => { if (playingSong >= 0) play(); };
+    if (SFX_LIST.length) sfxSel.value = String(SFX_LIST[0][0]);
+
+    $('bgmPlay').onclick = () => play('bgm');
+    $('sfxPlay').onclick = () => play('sfx');
+    sel.onchange = () => { if (playingSong >= 0 && playingKind === 'bgm') play('bgm'); };
+    sfxSel.onchange = () => { if (playingSong >= 0 && playingKind === 'sfx') play('sfx'); };
     $('bgmPause').onclick = togglePause;
+    $('sfxPause').onclick = togglePause;
     // 一時停止中は AudioContext が止まっていてメッセージを処理できないため、先に再開してから送る
-    $('bgmStop').onclick = async () => { if (node && loaded) { await resumeIfPaused(); node.port.postMessage({ type: 'stop' }); } };
-    $('bgmFade').onclick = async () => { if (node && loaded && playingSong >= 0) { await resumeIfPaused(); setPauseUi(true); node.port.postMessage({ type: 'fade' }); } };
+    $('bgmStop').onclick = stop;
+    $('sfxStop').onclick = stop;
+    $('bgmFade').onclick = fade;
+    $('sfxFade').onclick = fade;
     // 音量はブラウザの localStorage に保存して、リロード後も引き継ぐ
-    const VOL_KEY = 'kamaitachi.bgmVolume';
     try {
       const saved = localStorage.getItem(VOL_KEY);
       if (saved !== null) {
         const n = Number(saved);
-        if (Number.isFinite(n) && n >= 0 && n <= 200) $('bgmVol').value = String(n);
+        if (Number.isFinite(n) && n >= 0 && n <= 200) {
+          $('bgmVol').value = String(n);
+          $('sfxVol').value = String(n);
+        }
       }
     } catch (e) { /* 保存できない環境では無視 */ }
-    $('bgmVol').oninput = () => {
-      if (node) node.port.postMessage({ type: 'vol', v: volume() });
-      try { localStorage.setItem(VOL_KEY, $('bgmVol').value); } catch (e) { /* 無視 */ }
-    };
+    $('bgmVol').oninput = () => applyVolume('bgmVol');
+    $('sfxVol').oninput = () => applyVolume('sfxVol');
     setEnabled(false);
-    status('ROM を読み込むと使えます');
+    status('ROM を読み込むと使えます', false, 'bgm');
+    status('ROM を読み込むと使えます', false, 'sfx');
   }
 
   window.BgmPlayer = {
     setRom(bytes) {
       rom = bytes; loaded = false; loading = null; playingSong = -1;
       if (node) { resumeIfPaused().then(() => node.port.postMessage({ type: 'stop' })); }
-      setEnabled(true); status('停止（ROM 読み込み済み）');
+      setEnabled(true);
+      status('停止（ROM 読み込み済み）', false, 'bgm');
+      status('停止（ROM 読み込み済み）', false, 'sfx');
     }
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

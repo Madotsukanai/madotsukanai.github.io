@@ -318,18 +318,20 @@
   .fc-legend .ln.dash {
     border-top-style: dashed;
   }
-  /* ミュージックプレイヤー（画面下部に固定） */
-  body.has-bgm { padding-bottom: 72px; }
-  .bgm-bar[hidden] { display: none; }
-  .bgm-bar {
+  /* ミュージック／効果音プレイヤー（画面下部に固定） */
+  body.has-bgm { padding-bottom: 144px; }
+  .player-dock[hidden] { display: none; }
+  .player-dock {
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: 100;
+  }
+  .bgm-bar {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     gap: 8px 12px;
     flex-wrap: wrap;
     padding: 8px 12px;
@@ -338,6 +340,7 @@
     border-top: 2px solid #555566;
     font-size: 13px;
   }
+  .bgm-bar + .bgm-bar { border-top: 1px solid #444455; }
   .bgm-bar .ttl {
     font-weight: bold;
     color: #ffd27a;
@@ -354,7 +357,7 @@
   .bgm-bar input[type=range] {
     width: 90px;
   }
-  #bgmStatus {
+  #bgmStatus, #sfxStatus {
     min-width: 150px;
     color: #cfd8e8;
   }
@@ -553,15 +556,27 @@
   <button type="button" class="bbs-more" id="bbsMore" hidden>さらに読み込む</button>
 </section>
 
-<div class="bgm-bar" id="bgmBar" hidden>
-  <span class="ttl">♪ ミュージックプレイヤー</span>
-  <select id="bgmTrack" disabled></select>
-  <button id="bgmPlay" disabled>▶ 再生</button>
-  <button id="bgmPause" disabled>⏸ 一時停止</button>
-  <button id="bgmStop" disabled>■ 停止</button>
-  <button id="bgmFade" disabled>フェードアウト</button>
-  <label>音量 <input type="range" id="bgmVol" min="0" max="200" value="70"></label>
-  <span id="bgmStatus"></span>
+<div class="player-dock" id="bgmBar" hidden>
+  <div class="bgm-bar">
+    <span class="ttl">♪ ミュージックプレイヤー</span>
+    <select id="bgmTrack" disabled></select>
+    <button id="bgmPlay" disabled>▶ 再生</button>
+    <button id="bgmPause" disabled>⏸ 一時停止</button>
+    <button id="bgmStop" disabled>■ 停止</button>
+    <button id="bgmFade" disabled>フェードアウト</button>
+    <label>音量 <input type="range" id="bgmVol" min="0" max="200" value="70"></label>
+    <span id="bgmStatus"></span>
+  </div>
+  <div class="bgm-bar">
+    <span class="ttl">♪ 効果音プレイヤー</span>
+    <select id="sfxTrack" disabled></select>
+    <button id="sfxPlay" disabled>▶ 再生</button>
+    <button id="sfxPause" disabled>⏸ 一時停止</button>
+    <button id="sfxStop" disabled>■ 停止</button>
+    <button id="sfxFade" disabled>フェードアウト</button>
+    <label>音量 <input type="range" id="sfxVol" min="0" max="200" value="70"></label>
+    <span id="sfxStatus"></span>
+  </div>
 </div>
 
 <footer>
