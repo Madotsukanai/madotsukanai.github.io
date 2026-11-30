@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>プライバシーポリシー - しおり達成状況確認ツール</title>
+<style>
+  body {
+    background-color: #ffffff;
+    color: #000000;
+    font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "MS PGothic", sans-serif;
+    margin: 16px;
+    line-height: 1.7;
+  }
+  main { max-width: 800px; margin: 0 auto; }
+  h1 { font-size: 20px; border-bottom: 2px solid #888888; padding-bottom: 6px; }
+  h2 { font-size: 16px; margin-top: 28px; border-left: 4px solid #b36b00; padding-left: 8px; }
+  p, li, td, th { font-size: 14px; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+  th, td { border: 1px solid #cccccc; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #f5f5f5; width: 32%; }
+  a { color: #0645ad; }
+  .back { margin-top: 32px; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>プライバシーポリシー</h1>
+  <p>しおり達成状況確認ツール（以下「本サイト」）における個人情報の取扱いについて、以下に定めます。</p>
+
+  <h2>運営者</h2>
+  <p>本サイトの運営者は、当サイト運営者（お問い合わせ: <a href="mailto:gradius475@gmail.com">gradius475@gmail.com</a>）です。名称・住所については、本人から請求があった場合に遅滞なく回答します。本サイトはスパイク・チュンソフト様とは一切関係のない非公式のものです。</p>
+
+  <h2>取得する情報と利用目的</h2>
+  <table>
+    <tr><th>掲示板の投稿内容</th><td>表示名、本文、投稿時刻、管理者フラグ、投稿IDを取得し、掲示板への表示と運営、通報・削除要請への対応のために利用します。</td></tr>
+    <tr><th>IPアドレス</th><td>同一IPからの連投を防止するため、Cloudflare Workers の KV に <code>r:&lt;ip&gt;</code> の形式で保存します。投稿内容とは別のキーとして保存し、最大60秒で自動的に失効します。</td></tr>
+    <tr><th>お問い合わせ</th><td>削除要請・通報等のために受信したメールの内容は、当該対応のためにのみ利用します。</td></tr>
+    <tr><th>ROM・セーブデータ</th><td>利用者がブラウザで選択したファイルは、本サイトのサーバーへ送信せず、ブラウザ内での解析および音源エミュレーションにのみ利用します。保存も送信も行いません。</td></tr>
+    <tr><th>端末内に保存される設定</th><td>掲示板の表示名およびミュージックプレイヤーの音量設定を、利用者のブラウザの localStorage に保存します。これらは端末内にとどまり、サーバーへ送信されません。</td></tr>
+  </table>
+
+  <h2>保存期間</h2>
+  <p>IPアドレスは最大60秒です。掲示板の投稿は、利用者による削除または運営者が削除方針に基づき削除するまで保存されます。お問い合わせの内容は、対応に必要な期間のみ保存します。</p>
+
+  <h2>第三者への提供・委託</h2>
+  <p>掲示板のデータ保存および通信の媒介のため、Cloudflare 社のサービス（Workers、Workers KV）を利用しています。取得した情報は、法令に基づく開示請求がある場合を除き、上記の委託先以外の第三者へ提供しません。</p>
+
+  <h2>安全管理のための措置</h2>
+  <p>通信は HTTPS により暗号化しています。掲示板APIは本サイトのオリジンからのアクセスのみを許可し、投稿本文は HTML として解釈せずに表示します。管理人用の認証情報はリポジトリには保存せず、保存する情報は必要最小限としています。</p>
+
+  <h2>開示・訂正・削除等の請求</h2>
+  <p>保有個人データの利用目的の通知、開示、訂正、利用停止等のご請求、および個人情報の取扱いに関する苦情は、<a href="mailto:gradius475@gmail.com">gradius475@gmail.com</a> までご連絡ください。本人確認のため、必要な範囲で追加の情報を伺う場合があります。</p>
+
+  <h2>アクセス解析・Cookie</h2>
+  <p>本サイトではアクセス解析サービスや広告タグは使用しておらず、Cookie は利用していません。設定の保存には localStorage を使用しています。</p>
+
+  <h2>外部サイト</h2>
+  <p>攻略情報サイト等へのリンクを設けていますが、リンク先における個人情報の取扱いについては、各サイトのポリシーをご確認ください。</p>
+
+  <h2>改定</h2>
+  <p>本ポリシーは 2026年11月30日 に制定しました。必要に応じて改定する場合があります。</p>
+
+  <p class="back"><a href="./index.html">しおり達成状況確認ツールへ戻る</a></p>
+</main>
+</body>
+</html>
