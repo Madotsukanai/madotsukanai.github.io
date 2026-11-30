@@ -190,12 +190,23 @@ function decodeChoices(rom) {
     let out = '';
     let lead = 0;
     let isBranch = false;
+    let nested = 0; // id of a choice that this option text hands over to, if any
     try {
       for (let i = 0; i < 2000; i++) {
         const c = readChar();
         if (c < 0x1000) {
           out += CHARMAP[c] !== undefined ? CHARMAP[c] : '';
           continue;
+        }
+        // A choice command (0x1050-0x1057) inside an option's text starts a
+        // nested choice (e.g. 159 D/E -> 160, 157 E -> 158). Its arguments and
+        // pointers are not text, so stop here instead of decoding them as characters.
+        if (c >= 0x1050 && c <= 0x1057) {
+          const mq = meta[c & 0xFF];
+          const nestedArgs = [];
+          for (let j = 0; j < (mq & 3) + 3; j++) nestedArgs.push(readChar());
+          nested = nestedArgs[0];
+          break;
         }
         if (c === 0x1024) {
           // NEW CHAPTER: an option pointer can open with a chapter marker
@@ -245,7 +256,7 @@ function decodeChoices(rom) {
     } catch (e) { /* ignore */ }
     pos = save;
     const branch = out.trim();
-    return { label: isBranch ? '' : branch, branch };
+    return { label: isBranch ? '' : branch, branch, nested };
   };
 
   try {
@@ -320,6 +331,15 @@ function decodeChoices(rom) {
       const opt5 = (opt160 && opt160[1]) || { label: '', branch: '' };
       rawOptions = [best.options[0], best.options[1], best.options[2], best.options[3], opt4, opt5];
     }
+    // An option that hands over to a nested choice (159 D -> 160) has no text of
+    // its own; keep the nested choice's texts so the tooltip can show them.
+    rawOptions = rawOptions.map(o => {
+      if (!o || !o.nested) return o;
+      const nv = variants.get(o.nested);
+      if (!nv || !nv[0]) return o;
+      const lines = nv[0].options.map(x => x.branch || x.label).filter(Boolean);
+      return lines.length ? { ...o, nestedText: lines.map(t => '・' + t).join('\n') } : o;
+    });
     const options = applyNameInputLabels(id, rawOptions);
     map.set(id, {
       context: best.context,
@@ -522,6 +542,13 @@ function choiceOptionView(id, info, k, v, slot, inferredHit) {
   if (isName && inputLabel.includes('さんにんぐみ') && id !== 159) {
     const note = '「さんにんぐみ」の固有分岐は ID 159 C です。';
     title = title ? title + '\n' + note : note;
+  }
+  if (opt.nested) {
+    const note = '選んだあと、さらに分岐（ID ' + opt.nested + '）に進みます。';
+    title = title ? title + '\n' + note : note;
+    if (opt.nestedText) {
+      title += '\n' + fillNames(opt.nestedText, slot.names, slot.culpritName, slot.inputNames);
+    }
   }
   if (!did) {
     const note = '未記録: 選択直後にリセットすると記録されません。章をまたぐか完/終まで進めてください。';
