@@ -372,6 +372,12 @@
   .bbs-more { margin-top: 6px; font-size: 13px; }
   .bbs [hidden] { display: none !important; }
   .bbs-auto label { font-size: 12px; color: #555555; }
+  .bbs-rules { margin-bottom: 8px; font-size: 12px; color: #555555; }
+  .bbs-rules summary { cursor: pointer; }
+  .bbs-rules-body { border: 1px solid #cccccc; background: #fafafa; padding: 8px 10px; margin-top: 6px; }
+  .bbs-rules-body ul { margin: 4px 0 8px; padding-left: 20px; }
+  .bbs-rules-body p { margin: 4px 0 8px; }
+  .bbs-rules-body strong { color: #222222; }
   footer {
     margin-top: 30px;
     padding: 15px 0;
@@ -511,6 +517,24 @@
       <label><input type="checkbox" id="bbsAuto" checked> 1分ごとに自動更新</label>
       <span class="bbs-count" id="bbsAutoStatus"></span>
     </div>
+    <details class="bbs-rules" id="bbsRules">
+      <summary>投稿する前に（禁止事項・削除方針・連絡先）</summary>
+      <div class="bbs-rules-body">
+        <p>投稿すると以下の禁止事項・削除方針に同意したものとみなします。</p>
+        <strong>禁止事項</strong>
+        <ul>
+          <li>他人を誹謗中傷する内容、差別的な表現</li>
+          <li>氏名・住所・電話番号・メールアドレスなどの個人情報</li>
+          <li>著作権・肖像権などを侵害する内容</li>
+          <li>広告・宣伝・スパム、同じ内容の連投</li>
+          <li>法令に違反する内容、その他運営者が不適切と判断した内容</li>
+        </ul>
+        <strong>削除方針</strong>
+        <p>禁止事項に該当する投稿、または第三者から削除の申出のあった投稿については、確認のうえ予告なく削除または一部を編集することがあります。法令に基づく発信者情報開示の請求には対応します。</p>
+        <strong>連絡先（削除要請・通報）</strong>
+        <p><a href="mailto:gradius475@gmail.com">gradius475@gmail.com</a><br>件名を「掲示板への削除要請」などとして、該当投稿の日時・名前・本文を明記してください。</p>
+      </div>
+    </details>
   </form>
   <div class="bbs-msg" id="bbsMsg"></div>
   <div id="bbsList"></div>
