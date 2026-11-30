@@ -45,10 +45,18 @@
     const nm = document.createElement('span');
     nm.className = 'bbs-name';
     nm.textContent = p.name || '名無しさん';
+    if (p.admin) box.classList.add('bbs-admin');
     const tm = document.createElement('span');
     tm.className = 'bbs-time';
     tm.textContent = fmt(p.t);
-    head.append(nm, ' ', tm);
+    head.append(nm);
+    if (p.admin) {
+      const bd = document.createElement('span');
+      bd.className = 'bbs-badge';
+      bd.textContent = '管理人';
+      head.append(bd);
+    }
+    head.append(' ', tm);
     const body = document.createElement('div');
     body.className = 'bbs-body';
     body.textContent = p.body; // textContent なので HTML は解釈されない
@@ -95,8 +103,13 @@
         body: JSON.stringify({ name: nameEl.value, body, hp: hpEl.value })
       });
       if (res.status === 429) { say('連続投稿はできません。しばらく待ってからもう一度どうぞ。', true); return; }
+      if (res.status === 400) {
+        const j = await res.json().catch(() => ({}));
+        if (j.error === 'reserved_name') { say('その名前は使えません。', true); return; }
+      }
       if (!res.ok) { say('投稿に失敗しました。', true); return; }
-      try { localStorage.setItem(NAME_KEY, nameEl.value); } catch (e) { /* ignore */ }
+      // パスワード(# 以降)は保存しない
+      try { localStorage.setItem(NAME_KEY, nameEl.value.split('#')[0]); } catch (e) { /* ignore */ }
       bodyEl.value = '';
       countEl.textContent = '0 / ' + bodyEl.maxLength;
       say('投稿しました。', false);

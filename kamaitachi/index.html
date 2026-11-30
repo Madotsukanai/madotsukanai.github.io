@@ -338,6 +338,8 @@
   .bbs-post { border-top: 1px solid #cccccc; padding: 6px 2px; }
   .bbs-head { font-size: 12px; color: #555555; }
   .bbs-name { font-weight: bold; color: #006600; }
+  .bbs-admin .bbs-name { color: #cc0000; }
+  .bbs-badge { font-size: 11px; background: #cc0000; color: #ffffff; padding: 0 5px; margin-left: 4px; border-radius: 2px; }
   .bbs-body { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
   .bbs-more { margin-top: 6px; font-size: 13px; }
   footer {
@@ -467,7 +469,7 @@
   <h2>掲示板</h2>
   <form id="bbsForm" autocomplete="off">
     <div class="row">
-      <label>名前（任意） <input type="text" id="bbsName" maxlength="16" placeholder="名無しさん"></label>
+      <label>名前（任意） <input type="text" id="bbsName" maxlength="64" placeholder="名無しさん"></label>
       <span class="hp" aria-hidden="true"><input type="text" id="bbsHp" tabindex="-1" autocomplete="off"></span>
     </div>
     <textarea id="bbsBody" maxlength="250" placeholder="攻略の質問や情報、感想などをどうぞ（250文字まで）"></textarea>
