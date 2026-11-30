@@ -252,7 +252,7 @@ if (typeof document !== 'undefined') (function () {
       const saved = localStorage.getItem(VOL_KEY);
       if (saved !== null) {
         const n = Number(saved);
-        if (Number.isFinite(n) && n >= 0 && n <= 150) $('bgmVol').value = String(n);
+        if (Number.isFinite(n) && n >= 0 && n <= 200) $('bgmVol').value = String(n);
       }
     } catch (e) { /* 保存できない環境では無視 */ }
     $('bgmVol').oninput = () => {
