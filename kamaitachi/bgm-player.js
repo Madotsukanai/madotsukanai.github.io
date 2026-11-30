@@ -196,7 +196,11 @@ if (typeof document !== 'undefined') (function () {
       await loading;
     }
   }
-  function volume() { const v = Number($('bgmVol').value) / 100; return v * v * 2; }
+  function volume() {
+    const pct = Number($('bgmVol').value);
+    if (pct <= 100) { const v = pct / 100; return v * v * 2; }
+    return 2 + (pct - 100) / 50;
+  }
 
   async function play() {
     if (!rom) return;
@@ -248,7 +252,7 @@ if (typeof document !== 'undefined') (function () {
       const saved = localStorage.getItem(VOL_KEY);
       if (saved !== null) {
         const n = Number(saved);
-        if (Number.isFinite(n) && n >= 0 && n <= 100) $('bgmVol').value = String(n);
+        if (Number.isFinite(n) && n >= 0 && n <= 150) $('bgmVol').value = String(n);
       }
     } catch (e) { /* 保存できない環境では無視 */ }
     $('bgmVol').oninput = () => {
