@@ -23,7 +23,9 @@
     background-color: #ffd9e8;
   }
   body.bg-gold {
-    background-color: #faecc2;
+    background-color: #f0c640;
+    background-image: linear-gradient(135deg, #f8e08a 0%, #f0c640 45%, #d9a521 100%);
+    background-attachment: fixed;
   }
   .center {
     text-align: center;
@@ -276,6 +278,68 @@
   .fc-legend .ln.dash {
     border-top-style: dashed;
   }
+  /* ミュージックプレイヤー（画面下部に固定） */
+  body.has-bgm { padding-bottom: 72px; }
+  .bgm-bar[hidden] { display: none; }
+  .bgm-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 12px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    background: #1c1c24;
+    color: #eeeeee;
+    border-top: 2px solid #555566;
+    font-size: 13px;
+  }
+  .bgm-bar .ttl {
+    font-weight: bold;
+    color: #ffd27a;
+  }
+  .bgm-bar select, .bgm-bar button {
+    font-size: 13px;
+    padding: 2px 8px;
+  }
+  .bgm-bar label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .bgm-bar input[type=range] {
+    width: 90px;
+  }
+  #bgmStatus {
+    min-width: 150px;
+    color: #cfd8e8;
+  }
+  /* 掲示板 */
+  .bbs {
+    max-width: 960px;
+    margin: 28px auto 0;
+    background: #ffffff;
+    border: 1px solid #888888;
+    padding: 12px 14px;
+  }
+  .bbs h2 { font-size: 17px; margin: 0 0 8px; }
+  .bbs form { margin-bottom: 10px; }
+  .bbs .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; font-size: 13px; }
+  .bbs input[type=text] { font-size: 13px; padding: 2px 6px; width: 180px; }
+  .bbs textarea { width: 100%; box-sizing: border-box; font-size: 13px; padding: 4px 6px; height: 72px; resize: vertical; }
+  .bbs .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+  .bbs-count { font-size: 12px; color: #555555; }
+  .bbs-msg { font-size: 12px; min-height: 1.4em; color: #222222; }
+  .bbs-msg.err { color: #cc0000; }
+  .bbs-post { border-top: 1px solid #cccccc; padding: 6px 2px; }
+  .bbs-head { font-size: 12px; color: #555555; }
+  .bbs-name { font-weight: bold; color: #006600; }
+  .bbs-body { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
+  .bbs-more { margin-top: 6px; font-size: 13px; }
   footer {
     margin-top: 30px;
     padding: 15px 0;
@@ -399,11 +463,47 @@
   </div>
 </div>
 
+<section class="bbs" id="bbs">
+  <h2>掲示板</h2>
+  <form id="bbsForm" autocomplete="off">
+    <div class="row">
+      <label>名前（任意） <input type="text" id="bbsName" maxlength="16" placeholder="名無しさん"></label>
+      <span class="hp" aria-hidden="true"><input type="text" id="bbsHp" tabindex="-1" autocomplete="off"></span>
+    </div>
+    <textarea id="bbsBody" maxlength="250" placeholder="攻略の質問や情報、感想などをどうぞ（250文字まで）"></textarea>
+    <div class="row">
+      <button type="submit" id="bbsSend">書き込む</button>
+      <span class="bbs-count" id="bbsCount"></span>
+    </div>
+  </form>
+  <div class="bbs-msg" id="bbsMsg"></div>
+  <div id="bbsList"></div>
+  <button type="button" class="bbs-more" id="bbsMore" hidden>さらに読み込む</button>
+</section>
+
+<div class="bgm-bar" id="bgmBar" hidden>
+  <span class="ttl">♪ ミュージックプレイヤー</span>
+  <select id="bgmTrack" disabled></select>
+  <button id="bgmPlay" disabled>▶ 再生</button>
+  <button id="bgmPause" disabled>⏸ 一時停止</button>
+  <button id="bgmStop" disabled>■ 停止</button>
+  <button id="bgmFade" disabled>フェードアウト</button>
+  <label>音量 <input type="range" id="bgmVol" min="0" max="100" value="70"></label>
+  <span id="bgmStatus"></span>
+</div>
+
 <footer>
   しおり達成状況確認ツール<br>
   攻略情報・エンディング一覧の参考: <a href="https://78514.com/games/kama/kama_endlist.html" target="_blank" rel="noopener">かまいたちの夜 サバイバルガイド - 全エンディングリスト</a>
 </footer>
 
+<script src="bgm-cpu.js"></script>
+<script src="bgm-spc.js"></script>
+<script src="bgm-dsp.js"></script>
+<script src="bgm-host.js"></script>
+<script src="bgm-player.js"></script>
+<script src="bbs-config.js"></script>
+<script src="bbs.js"></script>
 <script src="charmap.js"></script>
 <script src="app.js"></script>
 </body>

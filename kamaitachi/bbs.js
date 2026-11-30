@@ -1,0 +1,114 @@
+'use strict';
+// 掲示板 (bbs-worker の API を使う)。ROM やセーブの解析とは無関係で、
+// 投稿・一覧取得のときだけ BBS_API と通信します。
+(function () {
+  const root = document.getElementById('bbs');
+  if (!root) return;
+  const API = String(window.BBS_API || '').replace(/\/+$/, '');
+  const $ = id => document.getElementById(id);
+  const form = $('bbsForm'), nameEl = $('bbsName'), bodyEl = $('bbsBody'), hpEl = $('bbsHp');
+  const sendBtn = $('bbsSend'), countEl = $('bbsCount'), msgEl = $('bbsMsg');
+  const listEl = $('bbsList'), moreBtn = $('bbsMore');
+  const NAME_KEY = 'kamaitachi_bbs_name';
+  let cursor = null;
+  let loading = false;
+
+  const say = (text, isErr) => {
+    msgEl.textContent = text || '';
+    msgEl.className = 'bbs-msg' + (isErr ? ' err' : '');
+  };
+
+  if (!API) {
+    form.hidden = true;
+    moreBtn.hidden = true;
+    say('掲示板はまだ設定されていません（site/bbs-config.js の BBS_API を設定してください）。', true);
+    return;
+  }
+
+  try { nameEl.value = localStorage.getItem(NAME_KEY) || ''; } catch (e) { /* ignore */ }
+
+  const fmt = t => {
+    if (!t) return '';
+    try {
+      return new Date(t).toLocaleString('ja-JP', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit'
+      });
+    } catch (e) { return ''; }
+  };
+
+  const addPost = p => {
+    const box = document.createElement('div');
+    box.className = 'bbs-post';
+    const head = document.createElement('div');
+    head.className = 'bbs-head';
+    const nm = document.createElement('span');
+    nm.className = 'bbs-name';
+    nm.textContent = p.name || '名無しさん';
+    const tm = document.createElement('span');
+    tm.className = 'bbs-time';
+    tm.textContent = fmt(p.t);
+    head.append(nm, ' ', tm);
+    const body = document.createElement('div');
+    body.className = 'bbs-body';
+    body.textContent = p.body; // textContent なので HTML は解釈されない
+    box.append(head, body);
+    listEl.append(box);
+  };
+
+  async function load(reset) {
+    if (loading) return;
+    loading = true;
+    try {
+      if (reset) { cursor = null; }
+      const q = cursor ? '?cursor=' + encodeURIComponent(cursor) : '';
+      const res = await fetch(API + '/posts' + q);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (reset) listEl.replaceChildren();
+      (data.posts || []).forEach(addPost);
+      cursor = data.cursor || null;
+      moreBtn.hidden = !cursor;
+      if (reset && !(data.posts || []).length) say('まだ書き込みがありません。', false);
+      else if (reset) say('', false);
+    } catch (e) {
+      say('書き込みを読み込めませんでした。', true);
+    } finally {
+      loading = false;
+    }
+  }
+
+  bodyEl.addEventListener('input', () => {
+    countEl.textContent = [...bodyEl.value].length + ' / ' + bodyEl.maxLength;
+  });
+
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const body = bodyEl.value.trim();
+    if (!body) { say('本文を入力してください。', true); return; }
+    sendBtn.disabled = true;
+    say('送信中…', false);
+    try {
+      const res = await fetch(API + '/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: nameEl.value, body, hp: hpEl.value })
+      });
+      if (res.status === 429) { say('連続投稿はできません。しばらく待ってからもう一度どうぞ。', true); return; }
+      if (!res.ok) { say('投稿に失敗しました。', true); return; }
+      try { localStorage.setItem(NAME_KEY, nameEl.value); } catch (e) { /* ignore */ }
+      bodyEl.value = '';
+      countEl.textContent = '0 / ' + bodyEl.maxLength;
+      say('投稿しました。', false);
+      await load(true);
+    } catch (e) {
+      say('投稿に失敗しました。', true);
+    } finally {
+      sendBtn.disabled = false;
+    }
+  });
+
+  moreBtn.addEventListener('click', () => load(false));
+  countEl.textContent = '0 / ' + bodyEl.maxLength;
+  load(true);
+})();

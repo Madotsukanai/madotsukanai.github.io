@@ -1,0 +1,270 @@
+// ミュージックプレイヤー（UI と AudioWorklet の管理）
+// ROM から音源処理を実行して BGM を鳴らす。ROM 由来のデータはメモリ上でのみ扱い、保存・送信しない。
+
+// ---- AudioWorklet 側で動かすコード（エンジン本体のクラスは toString() で渡す）----
+const BGM_PROCESSOR_SRC = `
+class BgmProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.engine = null; this.playing = false; this.vol = 0.7;
+    this.ratio = 32000 / sampleRate; this.frac = 1;
+    this.pl = 0; this.pr = 0; this.cl = 0; this.cr = 0;
+    this.clen = 256; this.chunk = new Int16Array(this.clen * 2); this.cpos = this.clen;
+    this.port.onmessage = (e) => this.onMsg(e.data);
+  }
+  post(m) { this.port.postMessage(m); }
+  onMsg(m) {
+    try {
+      if (m.type === 'load') {
+        this.playing = false; this.engine = null;
+        const en = new BgmEngine(new Uint8Array(m.rom)); en.init(); this.engine = en;
+        this.post({ type: 'ready' });
+        return;
+      }
+      const en = this.engine; if (!en) return;
+      if (m.type === 'play') {
+        this.playing = false; en.flush(); en.stop(); for (let i = 0; i < 4; i++) en.frame(); en.flush(); en.play(m.song);
+        let g = 0; while (en.available() < 16000 && g++ < 600) en.frame();
+        this.cpos = this.clen; this.frac = 1; this.pl = this.pr = this.cl = this.cr = 0;
+        this.playing = true; this.post({ type: 'playing', song: m.song });
+      } else if (m.type === 'stop') {
+        this.playing = false; en.flush(); en.stop(); for (let i = 0; i < 4; i++) en.frame(); en.flush();
+        this.post({ type: 'stopped' });
+      } else if (m.type === 'fade') {
+        en.fade(); this.post({ type: 'fading' });
+      } else if (m.type === 'vol') {
+        this.vol = m.v;
+      }
+    } catch (err) {
+      this.playing = false; this.post({ type: 'error', message: String((err && err.message) || err) });
+    }
+  }
+  next() {
+    if (this.cpos >= this.clen) { this.engine.generate(this.chunk, this.clen); this.cpos = 0; }
+    this.pl = this.cl; this.pr = this.cr;
+    this.cl = this.chunk[this.cpos * 2]; this.cr = this.chunk[this.cpos * 2 + 1]; this.cpos++;
+  }
+  process(inputs, outputs) {
+    const out = outputs[0]; const L = out[0]; const R = out.length > 1 ? out[1] : out[0];
+    if (!this.playing) { L.fill(0); if (R !== L) R.fill(0); return true; }
+    try {
+      const v = this.vol / 32768;
+      for (let i = 0; i < L.length; i++) {
+        while (this.frac >= 1) { this.frac -= 1; this.next(); }
+        const f = this.frac;
+        L[i] = (this.pl + (this.cl - this.pl) * f) * v;
+        if (R !== L) R[i] = (this.pr + (this.cr - this.pr) * f) * v;
+        this.frac += this.ratio;
+      }
+    } catch (err) {
+      this.playing = false; this.post({ type: 'error', message: String((err && err.message) || err) });
+    }
+    return true;
+  }
+}
+registerProcessor('bgm-processor', BgmProcessor);
+`;
+
+function bgmWorkletSource() {
+  return [
+    'const SPC_CYC = new Uint8Array(' + JSON.stringify(Array.from(SPC_CYC)) + ');',
+    'const RATE_PERIOD = ' + JSON.stringify(RATE_PERIOD) + ';',
+    Cpu65816.toString(), Spc700.toString(), Dsp.toString(), Apu.toString(), Bus.toString(), BgmEngine.toString(),
+    BGM_PROCESSOR_SRC
+  ].join('\n');
+}
+
+// ---- UI ----
+if (typeof document !== 'undefined') (function () {
+  const $ = (id) => document.getElementById(id);
+  const TRACKS = 71; // 曲番号 0..70
+  // 選択リスト（曲名 → 曲番号）。この順番で並ぶ。曲番号が null のものは未特定（選択不可）。
+  const TRACK_LIST = [
+    [48, 'かまいたちの夜'], [18, 'Introduction'], [42, 'ゲレンデの恋人たち'], [1, '花のOL三人組'],
+    [3, 'わしが香山や！〜男の大往生〜'], [0, 'ペンション・シュプール'], [14, '不快'], [43, '遅れてきた客 美樹本'],
+    [5, '悪夢'], [8, 'うろつく殺人鬼'], [10, '変な場面'], [25, '懐かしいあの風景'],
+    [9, '疑心暗鬼'], [7, 'ひとつの推理'], [20, 'レクイエム'], [51, '俊夫の怒り'],
+    [50, '闘い'], [54, '解決'], [11, '混乱'], [16, '長い夜の始まり'],
+    [6, 'せまりくる恐怖'], [49, '意外な結末'], [12, '殺人鬼'], [21, '遠い日の幻影'],
+    [45, '琥珀色の三日月'], [46, 'フランス情報部SDECE'], [56, '伝説のスパイ'], [29, 'mission'],
+    [52, '追跡'], [55, '失くしたものは……'], [30, '雪の中の道路'], [23, 'LOVER'],
+    [26, 'ノスタルジア'], [15, '追憶'], [13, '悪霊'], [2, 'Oの喜劇'],
+    [44, '血のついたメッセージ'], [27, 'すてきな宝物']
+  ];
+  // 上のリストに入らない曲番号の注記（わかっているものだけ。それ以外は「曲名不明」）。
+  const EXTRA_NOTES = {
+    4: 'わしが香山や！〜男の大往生〜（カラオケ ver.）',
+    19: 'レクイエム (フル？)',
+    28: 'すてきな宝物（BGM 27と同じ？）',
+    31: '不思議のペンション ダンジョン内（曲名不明）', 32: '不思議のペンション 戦闘BGM（曲名不明）',
+    57: '不思議のペンション ゲームオーバー（曲名不明）',
+    62: '疑心暗鬼（BGM 09と同名）'
+  };
+  for (let i = 33; i <= 41; i++) EXTRA_NOTES[i] = '効果音';
+  for (let i = 58; i <= 60; i++) EXTRA_NOTES[i] = '効果音';
+  // 無音の曲番号は一覧から除外する。
+  const HIDDEN = new Set([22, 47, 67]);
+  const LISTED = new Set(TRACK_LIST.map(t => t[0]).filter(n => n !== null));
+  const EXTRA_LIST = [], SFX_LIST = [];
+  for (let i = 0; i < TRACKS; i++) {
+    if (LISTED.has(i) || HIDDEN.has(i)) continue;
+    const nm = EXTRA_NOTES[i] || '曲名不明';
+    (nm === '効果音' ? SFX_LIST : EXTRA_LIST).push([i, nm]);
+  }
+  // 「戦闘BGM」(BGM 32) の直後に「ゲームオーバー」(BGM 57) を置く。
+  {
+    const from = EXTRA_LIST.findIndex(t => t[0] === 57);
+    if (from >= 0) {
+      const [item] = EXTRA_LIST.splice(from, 1);
+      const at = EXTRA_LIST.findIndex(t => t[0] === 32);
+      EXTRA_LIST.splice(at >= 0 ? at + 1 : from, 0, item);
+    }
+  }
+  // 同じ表示名が複数あるもの（曲名不明・効果音）は、見分けるために末尾に曲番号を付ける。
+  const NAME_COUNT = new Map();
+  EXTRA_LIST.concat(SFX_LIST).forEach(t => NAME_COUNT.set(t[1], (NAME_COUNT.get(t[1]) || 0) + 1));
+  const extraText = ([song, name]) => NAME_COUNT.get(name) > 1 ? name + ' ' + String(song).padStart(2, '0') : name;
+  // 曲番号 → 表示名（ステータス表示用）
+  const SONG_NAME = new Map();
+  TRACK_LIST.forEach((t, k) => { if (t[0] !== null) SONG_NAME.set(t[0], (k + 1) + '. ' + t[1]); });
+  EXTRA_LIST.forEach(t => SONG_NAME.set(t[0], extraText(t)));
+  SFX_LIST.forEach(t => SONG_NAME.set(t[0], extraText(t)));
+  function songLabel(n) { return SONG_NAME.get(n) || ('BGM ' + String(n).padStart(2, '0')); }
+  let ctx = null, node = null, rom = null, loaded = false, loading = null, playingSong = -1;
+  let readyResolve = null, readyReject = null;
+  let paused = false;
+
+  function status(t, err) { const s = $('bgmStatus'); s.textContent = t; s.style.color = err ? '#ff8a80' : ''; }
+  function setEnabled(on) { ['bgmTrack', 'bgmPlay', 'bgmStop', 'bgmFade'].forEach(id => { $(id).disabled = !on; }); if (!on) setPauseUi(false); }
+  // 一時停止ボタンの表示と有効/無効（再生中のみ押せる）
+  function setPauseUi(canPause) {
+    const b = $('bgmPause');
+    b.disabled = !canPause;
+    b.textContent = paused ? '\u25B6 \u518D\u958B' : '\u23F8 \u4E00\u6642\u505C\u6B62';
+  }
+  async function resumeIfPaused() {
+    if (paused && ctx) { await ctx.resume(); }
+    paused = false;
+  }
+  async function togglePause() {
+    if (!ctx || playingSong < 0) return;
+    try {
+      if (paused) {
+        await ctx.resume(); paused = false; setPauseUi(true);
+        status('再生中: ' + songLabel(playingSong));
+      } else {
+        await ctx.suspend(); paused = true; setPauseUi(true);
+        status('一時停止中: ' + songLabel(playingSong));
+      }
+    } catch (err) { status('エラー: ' + err.message, true); }
+  }
+
+  function onMessage(e) {
+    const m = e.data;
+    if (m.type === 'ready') { loaded = true; if (readyResolve) readyResolve(); }
+    else if (m.type === 'playing') { playingSong = m.song; paused = false; setPauseUi(true); status('再生中: ' + songLabel(m.song)); }
+    else if (m.type === 'stopped') { playingSong = -1; paused = false; setPauseUi(false); status('停止'); }
+    else if (m.type === 'fading') { status('フェードアウト中…'); }
+    else if (m.type === 'error') {
+      playingSong = -1; paused = false; setPauseUi(false); status('エラー: ' + m.message, true);
+      if (readyReject) readyReject(new Error(m.message));
+    }
+  }
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  async function ensureAudio() {
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC || !window.AudioWorkletNode) throw new Error('このブラウザは AudioWorklet に対応していません');
+      ctx = new AC();
+      const url = URL.createObjectURL(new Blob([bgmWorkletSource()], { type: 'text/javascript' }));
+      try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+      node = new AudioWorkletNode(ctx, 'bgm-processor', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+      node.port.onmessage = onMessage;
+      node.connect(ctx.destination);
+      node.port.postMessage({ type: 'vol', v: volume() });
+    }
+    if (ctx.state === 'suspended') await ctx.resume();
+    if (!loaded) {
+      if (!loading) {
+        status('音源を初期化中…');
+        loading = new Promise((res, rej) => { readyResolve = res; readyReject = rej; });
+        const copy = rom.slice().buffer;
+        node.port.postMessage({ type: 'load', rom: copy }, [copy]);
+        loading.catch(() => { loading = null; });
+      }
+      await loading;
+    }
+  }
+  function volume() { const v = Number($('bgmVol').value) / 100; return v * v * 2; }
+
+  async function play() {
+    if (!rom) return;
+    try {
+      paused = false;
+      await ensureAudio();
+      status('曲を読み込み中…');
+      node.port.postMessage({ type: 'play', song: Number($('bgmTrack').value) });
+    } catch (err) { status('エラー: ' + err.message, true); }
+  }
+
+  function init() {
+    const sel = $('bgmTrack');
+    TRACK_LIST.forEach(([song, name], k) => {
+      const o = document.createElement('option');
+      o.value = song === null ? '' : String(song);
+      o.disabled = song === null;
+      o.textContent = (k + 1) + '. ' + name + (song === null ? '（未特定）' : '');
+      sel.appendChild(o);
+    });
+    const g = document.createElement('optgroup');
+    g.label = 'その他（曲名不明など）';
+    EXTRA_LIST.forEach(([song, name]) => {
+      const o = document.createElement('option');
+      o.value = String(song);
+      o.textContent = extraText([song, name]);
+      g.appendChild(o);
+    });
+    sel.appendChild(g);
+    const gs = document.createElement('optgroup');
+    gs.label = '効果音';
+    SFX_LIST.forEach(([song, name]) => {
+      const o = document.createElement('option');
+      o.value = String(song);
+      o.textContent = extraText([song, name]);
+      gs.appendChild(o);
+    });
+    sel.appendChild(gs);
+    sel.value = String(TRACK_LIST[0][0]);
+    $('bgmPlay').onclick = play;
+    sel.onchange = () => { if (playingSong >= 0) play(); };
+    $('bgmPause').onclick = togglePause;
+    // 一時停止中は AudioContext が止まっていてメッセージを処理できないため、先に再開してから送る
+    $('bgmStop').onclick = async () => { if (node && loaded) { await resumeIfPaused(); node.port.postMessage({ type: 'stop' }); } };
+    $('bgmFade').onclick = async () => { if (node && loaded && playingSong >= 0) { await resumeIfPaused(); setPauseUi(true); node.port.postMessage({ type: 'fade' }); } };
+    // 音量はブラウザの localStorage に保存して、リロード後も引き継ぐ
+    const VOL_KEY = 'kamaitachi.bgmVolume';
+    try {
+      const saved = localStorage.getItem(VOL_KEY);
+      if (saved !== null) {
+        const n = Number(saved);
+        if (Number.isFinite(n) && n >= 0 && n <= 100) $('bgmVol').value = String(n);
+      }
+    } catch (e) { /* 保存できない環境では無視 */ }
+    $('bgmVol').oninput = () => {
+      if (node) node.port.postMessage({ type: 'vol', v: volume() });
+      try { localStorage.setItem(VOL_KEY, $('bgmVol').value); } catch (e) { /* 無視 */ }
+    };
+    setEnabled(false);
+    status('ROM を読み込むと使えます');
+  }
+
+  window.BgmPlayer = {
+    setRom(bytes) {
+      rom = bytes; loaded = false; loading = null; playingSong = -1;
+      if (node) { resumeIfPaused().then(() => node.port.postMessage({ type: 'stop' })); }
+      setEnabled(true); status('停止（ROM 読み込み済み）');
+    }
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();

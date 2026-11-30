@@ -360,6 +360,10 @@ function parseSram(buf) {
       // +0x208 is choice id 0 and is never written by the game.
       choiceBytes: Array.from(data.subarray(base + 0x209, base + 0x209 + 0xA0)),
       playthrus: readU16(data, base + 0x7A),
+      // $70:0005 in the game = slot header byte 5. The game ORs 0x02 (pink) and
+      // 0x04 (gold) into it from $04:9CA6 when its own checks pass; that byte is
+      // what the bookmark display is driven by.
+      bookmarkFlags: data[base + 5],
       records: records.length
     });
   }
@@ -367,7 +371,16 @@ function parseSram(buf) {
 }
 
 const flagSet = (slot, id) => (slot.progress[id >> 3] & (1 << (id & 7))) !== 0;
-const isPink = slot => PINK_IDS.every(id => flagSet(slot, id));
+// Bookmark colour as the game itself records it. At the end of every
+// playthrough the game runs $04:9AD2 (commit flags, then pink check -> sets
+// $700005 |= 2) and $04:9B4B (gold check -> sets $700005 |= 4). Judging from
+// the saved bits keeps this tool identical to what the game shows.
+const isPink = slot => (slot.bookmarkFlags & 0x02) !== 0;
+// Conditions the game tests (not the result): pink = endings 1-0x14 and 0x2B
+// all seen; gold = choice bytes 1..160 (X=0xA0..1 at $04:9B4D, including the
+// internal name-input branches 158/160) all have bits 3-7 set. Endings and
+// route flags are NOT part of the gold test.
+const pinkConditionMet = slot => PINK_IDS.every(id => flagSet(slot, id));
 // The game maps options A-E to bits 3-7 of the choice byte. The table at
 // $018B67 is 04 08 10 20 40 80 ...; option A (the first option) uses bit 3,
 // B bit 4, and so on. Bits 0-2 are route flags set by the same engine call,
@@ -379,9 +392,9 @@ const choiceReadAll = (v, id) => {
   if (HIDDEN_CHOICE_IDS.has(id)) return true;
   return (v & 0xF8) === 0xF8;
 };
-const isGold = slot =>
-  ENDING_IDS.every(id => flagSet(slot, id)) &&
+const goldConditionMet = slot =>
   slot.choiceBytes.every(v => (v & 0xF8) === 0xF8);
+const isGold = slot => (slot.bookmarkFlags & 0x04) !== 0;
 
 function fillNames(text, names, culprit, inputNames) {
   const ins = inputNames || [];
@@ -1149,11 +1162,15 @@ function render() {
   } else if (pink) {
     document.body.classList.add('bg-pink');
   }
-  $('goldStatus').textContent = gold ? '金のしおり: 条件達成（セーブ判定）' : (pink ? 'ピンクのしおり: 達成 / 金のしおり: 未達成' : 'ピンク・金のしおり: 未達成');
+  const goldPending = !gold && goldConditionMet(slot);
+  $('goldStatus').textContent = gold ? '金のしおり: 獲得済み'
+    : (pink ? 'ピンクのしおり: 獲得済み / 金のしおり: 未獲得' : 'ピンク・金のしおり: 未獲得')
+      + (goldPending ? '（全選択肢の記録は揃っています。ゲームは各プレイのエンディング到達時に金の判定を行うため、次にエンディングへ到達すると金になるはずです）' : '');
   $('goldStatus').style.color = gold ? 'var(--gold)' : 'var(--fg)';
   $('bar').style.width = Math.round((complete / (160 - HIDDEN_CHOICE_IDS.size)) * 100) + '%';
   $('hintBox').textContent = 'ピンクのしおり = ★の付いたエンディング (' + PINK_IDS.length + '種) を全て見る。\n' +
-    '金のしおり = 全エンディング (' + ENDING_IDS.length + '種) + 全選択肢 + 全ルート（犯人入力 1回目5・2回目6・3回目6、悪霊編2、雪の迷路3入口と巡回変化、あいつだ/真理だの2種）。選択肢は章をまたぐか完/終到達で記録されます。';
+    '金のしおり = 全選択肢（ID 1〜160。犯人名入力の内部分岐158・160を含む）の A〜E を全て記録する。エンディングの数やルートは条件に含まれません。\n' +
+    'ゲームはプレイ終了時にこれらを判定してセーブにしおりフラグを立てます。このツールはそのフラグ（ゲームの表示）を基準にしています。選択肢は章をまたぐか完/終到達で記録されます。';
   $('stats').hidden = false;
   $('goldStatus').hidden = false;
   $('barWrap').hidden = false;
@@ -1289,6 +1306,7 @@ $('romFile').onchange = e => {
     romBytes = raw;
     const hash = await sha256Hex(romBytes);
     const ok = (hash === EXPECTED_ROM_SHA256);
+    if (window.BgmPlayer) window.BgmPlayer.setRom(romBytes);
     if (hashEl) {
       if (ok) {
         hashEl.innerHTML = '<span style="color:#008800; font-weight:bold;">[検証一致]</span> かまいたちの夜 (SHA-256: ' + hash.slice(0, 16) + '...)';
@@ -1320,6 +1338,12 @@ $('run').onclick = () => {
     fcZoom = null;
     $('fcDetail').innerHTML = '';
     sramSlots = parseSram(srmBytes);
+    // 金のしおりがあるセーブデータを読み込んだときだけ、ミュージックプレーヤーを表示する。
+    // 一度表示したら、別のセーブデータやスロットに切り替えてもリロードするまで消さない。
+    if (sramSlots.some(s => s.used && isGold(s))) {
+      $('bgmBar').hidden = false;
+      document.body.classList.add('has-bgm');
+    }
     let best = -1;
     sramSlots.forEach(s => {
       if (!s.used) return;
@@ -1332,3 +1356,4 @@ $('run').onclick = () => {
     $('status').textContent = 'エラー: ' + e.message;
   }
 };
+
