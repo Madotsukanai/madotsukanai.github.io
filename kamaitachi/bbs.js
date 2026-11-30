@@ -9,7 +9,7 @@
   const form = $('bbsForm'), nameEl = $('bbsName'), bodyEl = $('bbsBody'), hpEl = $('bbsHp');
   const sendBtn = $('bbsSend'), countEl = $('bbsCount'), msgEl = $('bbsMsg');
   const listEl = $('bbsList'), moreBtn = $('bbsMore');
-  const controlsEl = $('bbsControls'), autoEl = $('bbsAuto'), autoStatusEl = $('bbsAutoStatus');
+  const autoWrapEl = $('bbsAutoWrap'), autoEl = $('bbsAuto'), autoStatusEl = $('bbsAutoStatus');
   const NAME_KEY = 'kamaitachi_bbs_name';
   const AUTO_MS = 60 * 1000;
   let cursor = null;
@@ -26,7 +26,7 @@
   if (!API) {
     form.hidden = true;
     moreBtn.hidden = true;
-    controlsEl.hidden = true;
+    autoWrapEl.hidden = true;
     say('掲示板はまだ設定されていません（site/bbs-config.js の BBS_API を設定してください）。', true);
     return;
   }
