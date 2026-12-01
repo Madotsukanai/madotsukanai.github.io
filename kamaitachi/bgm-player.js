@@ -3,61 +3,91 @@
 
 // ---- AudioWorklet 側で動かすコード（エンジン本体のクラスは toString() で渡す）----
 const BGM_PROCESSOR_SRC = `
-class BgmProcessor extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.engine = null; this.playing = false; this.vol = 0.7;
-    this.ratio = 32000 / sampleRate; this.frac = 1;
+class BgmChannel {
+  constructor(ratio) {
+    this.engine = null; this.playing = false; this.paused = false; this.vol = 0.7;
+    this.ratio = ratio; this.frac = 1;
     this.pl = 0; this.pr = 0; this.cl = 0; this.cr = 0;
     this.clen = 256; this.chunk = new Int16Array(this.clen * 2); this.cpos = this.clen;
-    this.port.onmessage = (e) => this.onMsg(e.data);
   }
-  post(m) { this.port.postMessage(m); }
-  onMsg(m) {
-    try {
-      if (m.type === 'load') {
-        this.playing = false; this.engine = null;
-        const en = new BgmEngine(new Uint8Array(m.rom)); en.init(); this.engine = en;
-        this.post({ type: 'ready' });
-        return;
-      }
-      const en = this.engine; if (!en) return;
-      if (m.type === 'play') {
-        this.playing = false; en.flush(); en.stop(); for (let i = 0; i < 4; i++) en.frame(); en.flush(); en.play(m.song);
-        let g = 0; while (en.available() < 16000 && g++ < 600) en.frame();
-        this.cpos = this.clen; this.frac = 1; this.pl = this.pr = this.cl = this.cr = 0;
-        this.playing = true; this.post({ type: 'playing', song: m.song });
-      } else if (m.type === 'stop') {
-        this.playing = false; en.flush(); en.stop(); for (let i = 0; i < 4; i++) en.frame(); en.flush();
-        this.post({ type: 'stopped' });
-      } else if (m.type === 'fade') {
-        en.fade(); this.post({ type: 'fading' });
-      } else if (m.type === 'vol') {
-        this.vol = m.v;
-      }
-    } catch (err) {
-      this.playing = false; this.post({ type: 'error', message: String((err && err.message) || err) });
-    }
+  reset() {
+    this.cpos = this.clen; this.frac = 1;
+    this.pl = this.pr = this.cl = this.cr = 0;
+    this.paused = false;
   }
   next() {
     if (this.cpos >= this.clen) { this.engine.generate(this.chunk, this.clen); this.cpos = 0; }
     this.pl = this.cl; this.pr = this.cr;
     this.cl = this.chunk[this.cpos * 2]; this.cr = this.chunk[this.cpos * 2 + 1]; this.cpos++;
   }
-  process(inputs, outputs) {
-    const out = outputs[0]; const L = out[0]; const R = out.length > 1 ? out[1] : out[0];
-    if (!this.playing) { L.fill(0); if (R !== L) R.fill(0); return true; }
+  sample() {
+    if (!this.playing || this.paused) return [0, 0];
+    while (this.frac >= 1) { this.frac -= 1; this.next(); }
+    const f = this.frac;
+    const v = this.vol / 32768;
+    const l = (this.pl + (this.cl - this.pl) * f) * v;
+    const r = (this.pr + (this.cr - this.pr) * f) * v;
+    this.frac += this.ratio;
+    return [l, r];
+  }
+}
+class BgmProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    const ratio = 32000 / sampleRate;
+    this.ch = { bgm: new BgmChannel(ratio), sfx: new BgmChannel(ratio) };
+    this.port.onmessage = (e) => this.onMsg(e.data);
+  }
+  post(m) { this.port.postMessage(m); }
+  onMsg(m) {
+    const kind = m.kind === 'sfx' ? 'sfx' : 'bgm';
     try {
-      const v = this.vol / 32768;
-      for (let i = 0; i < L.length; i++) {
-        while (this.frac >= 1) { this.frac -= 1; this.next(); }
-        const f = this.frac;
-        L[i] = (this.pl + (this.cl - this.pl) * f) * v;
-        if (R !== L) R[i] = (this.pr + (this.cr - this.pr) * f) * v;
-        this.frac += this.ratio;
+      if (m.type === 'load') {
+        const rom = new Uint8Array(m.rom);
+        for (const k of ['bgm', 'sfx']) {
+          const c = this.ch[k];
+          c.playing = false; c.engine = null;
+          const en = new BgmEngine(rom); en.init(); c.engine = en;
+        }
+        this.post({ type: 'ready' });
+        return;
+      }
+      const c = this.ch[kind]; if (!c || !c.engine) return;
+      const en = c.engine;
+      if (m.type === 'play') {
+        c.playing = false; en.flush(); en.stop(); for (let i = 0; i < 4; i++) en.frame(); en.flush(); en.play(m.song);
+        let g = 0; while (en.available() < 16000 && g++ < 600) en.frame();
+        c.reset(); c.playing = true;
+        this.post({ type: 'playing', song: m.song, kind });
+      } else if (m.type === 'stop') {
+        c.playing = false; c.reset(); en.flush(); en.stop(); for (let i = 0; i < 4; i++) en.frame(); en.flush();
+        this.post({ type: 'stopped', kind });
+      } else if (m.type === 'fade') {
+        en.fade(); this.post({ type: 'fading', kind });
+      } else if (m.type === 'vol') {
+        c.vol = m.v;
+      } else if (m.type === 'pause') {
+        c.paused = !!m.paused;
       }
     } catch (err) {
-      this.playing = false; this.post({ type: 'error', message: String((err && err.message) || err) });
+      this.ch[kind].playing = false;
+      this.post({ type: 'error', message: String((err && err.message) || err), kind });
+    }
+  }
+  process(inputs, outputs) {
+    const out = outputs[0]; const L = out[0]; const R = out.length > 1 ? out[1] : out[0];
+    const a = this.ch.bgm, b = this.ch.sfx;
+    if (!a.playing && !b.playing) { L.fill(0); if (R !== L) R.fill(0); return true; }
+    try {
+      for (let i = 0; i < L.length; i++) {
+        const s1 = a.sample(), s2 = b.sample();
+        const l = s1[0] + s2[0], r = s1[1] + s2[1];
+        L[i] = l < -1 ? -1 : l > 1 ? 1 : l;
+        if (R !== L) R[i] = r < -1 ? -1 : r > 1 ? 1 : r;
+      }
+    } catch (err) {
+      for (const k of ['bgm', 'sfx']) this.ch[k].playing = false;
+      this.post({ type: 'error', message: String((err && err.message) || err) });
     }
     return true;
   }
@@ -130,62 +160,55 @@ if (typeof document !== 'undefined') (function () {
   EXTRA_LIST.forEach(t => SONG_NAME.set(t[0], extraText(t)));
   SFX_LIST.forEach(t => SONG_NAME.set(t[0], extraText(t)));
   function songLabel(n) { return SONG_NAME.get(n) || ('BGM ' + String(n).padStart(2, '0')); }
-  let ctx = null, node = null, rom = null, loaded = false, loading = null, playingSong = -1;
+  let ctx = null, node = null, rom = null, loaded = false, loading = null;
   let readyResolve = null, readyReject = null;
-  let paused = false, playingKind = 'bgm';
-  const VOL_KEY = 'kamaitachi.bgmVolume';
+  const playingSong = { bgm: -1, sfx: -1 };
+  const paused = { bgm: false, sfx: false };
+  const VOL_KEYS = { bgm: 'kamaitachi.bgmVolume', sfx: 'kamaitachi.sfxVolume' };
 
   function status(t, err, kind) {
-    const s = $((kind || playingKind) === 'sfx' ? 'sfxStatus' : 'bgmStatus');
+    const s = $((kind === 'sfx' ? 'sfxStatus' : 'bgmStatus'));
     s.textContent = t;
     s.style.color = err ? '#ff8a80' : '';
   }
-  function otherKind(kind) { return kind === 'sfx' ? 'bgm' : 'sfx'; }
   function setEnabled(on) {
     ['bgmTrack', 'bgmPlay', 'bgmStop', 'bgmFade', 'sfxTrack', 'sfxPlay', 'sfxStop', 'sfxFade'].forEach(id => { $(id).disabled = !on; });
-    if (!on) setPauseUi(false);
+    for (const k of ['bgm', 'sfx']) setPauseUi(false, k);
   }
   // 一時停止ボタンの表示と有効/無効（再生中のみ押せる）
-  function setPauseUi(canPause) {
-    ['bgmPause', 'sfxPause'].forEach(id => {
-      const b = $(id);
-      b.disabled = !canPause;
-      b.textContent = paused ? '\u25B6 \u518D\u958B' : '\u23F8 \u4E00\u6642\u505C\u6B62';
-    });
+  function setPauseUi(canPause, kind) {
+    const b = $(kind === 'sfx' ? 'sfxPause' : 'bgmPause');
+    b.disabled = !canPause;
+    b.textContent = paused[kind] ? '\u25B6 \u518D\u958B' : '\u23F8 \u4E00\u6642\u505C\u6B62';
   }
-  async function resumeIfPaused() {
-    if (paused && ctx) { await ctx.resume(); }
-    paused = false;
-  }
-  async function togglePause() {
-    if (!ctx || playingSong < 0) return;
-    try {
-      if (paused) {
-        await ctx.resume(); paused = false; setPauseUi(true);
-        status('再生中: ' + songLabel(playingSong));
-      } else {
-        await ctx.suspend(); paused = true; setPauseUi(true);
-        status('一時停止中: ' + songLabel(playingSong));
-      }
-    } catch (err) { status('エラー: ' + err.message, true); }
+  function togglePause(kind) {
+    if (!ctx || playingSong[kind] < 0) return;
+    const next = !paused[kind];
+    paused[kind] = next;
+    setPauseUi(true, kind);
+    status((next ? '一時停止中: ' : '再生中: ') + songLabel(playingSong[kind]), false, kind);
+    if (node) node.port.postMessage({ type: 'pause', paused: next, kind });
   }
 
   function onMessage(e) {
     const m = e.data;
     if (m.type === 'ready') { loaded = true; if (readyResolve) readyResolve(); }
     else if (m.type === 'playing') {
-      playingSong = m.song; paused = false; setPauseUi(true);
-      status('', false, otherKind(playingKind));
-      status('再生中: ' + songLabel(m.song), false, playingKind);
+      const k = m.kind === 'sfx' ? 'sfx' : 'bgm';
+      playingSong[k] = m.song; paused[k] = false; setPauseUi(true, k);
+      status('再生中: ' + songLabel(m.song), false, k);
     }
-    else if (m.type === 'stopped') { playingSong = -1; paused = false; setPauseUi(false); status('停止'); }
-    else if (m.type === 'fading') { status('フェードアウト中…'); }
+    else if (m.type === 'stopped') {
+      const k = m.kind === 'sfx' ? 'sfx' : 'bgm';
+      playingSong[k] = -1; paused[k] = false; setPauseUi(false, k); status('停止', false, k);
+    }
+    else if (m.type === 'fading') { status('フェードアウト中…', false, m.kind); }
     else if (m.type === 'error') {
-      playingSong = -1; paused = false; setPauseUi(false); status('エラー: ' + m.message, true);
+      const k = m.kind === 'sfx' ? 'sfx' : 'bgm';
+      playingSong[k] = -1; paused[k] = false; setPauseUi(false, k); status('エラー: ' + m.message, true, k);
       if (readyReject) readyReject(new Error(m.message));
     }
   }
-  function pad(n) { return String(n).padStart(2, '0'); }
 
   async function ensureAudio() {
     if (!ctx) {
@@ -197,7 +220,7 @@ if (typeof document !== 'undefined') (function () {
       node = new AudioWorkletNode(ctx, 'bgm-processor', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
       node.port.onmessage = onMessage;
       node.connect(ctx.destination);
-      node.port.postMessage({ type: 'vol', v: volume() });
+      for (const k of ['bgm', 'sfx']) node.port.postMessage({ type: 'vol', v: volume(k), kind: k });
     }
     if (ctx.state === 'suspended') await ctx.resume();
     if (!loaded) {
@@ -211,16 +234,16 @@ if (typeof document !== 'undefined') (function () {
       await loading;
     }
   }
-  function volume() {
-    const pct = Number($('bgmVol').value);
+  function volume(kind) {
+    const pct = Number($(kind === 'sfx' ? 'sfxVol' : 'bgmVol').value);
     if (pct <= 100) { const v = pct / 100; return v * v * 2; }
     return 2 + (pct - 100) / 50;
   }
-  function applyVolume(src) {
-    const val = $(src).value;
-    $(src === 'bgmVol' ? 'sfxVol' : 'bgmVol').value = val;
-    if (node) node.port.postMessage({ type: 'vol', v: volume() });
-    try { localStorage.setItem(VOL_KEY, val); } catch (e) { /* 無視 */ }
+  function applyVolume(id) {
+    const kind = id === 'sfxVol' ? 'sfx' : 'bgm';
+    const val = $(id).value;
+    if (node) node.port.postMessage({ type: 'vol', v: volume(kind), kind });
+    try { localStorage.setItem(VOL_KEYS[kind], val); } catch (e) { /* 無視 */ }
   }
 
   async function play(kind) {
@@ -229,15 +252,14 @@ if (typeof document !== 'undefined') (function () {
     const song = Number($(id).value);
     if (!Number.isFinite(song)) return;
     try {
-      paused = false;
-      playingKind = kind;
+      paused[kind] = false;
       await ensureAudio();
       status(kind === 'sfx' ? '効果音を読み込み中…' : '曲を読み込み中…', false, kind);
-      node.port.postMessage({ type: 'play', song });
+      node.port.postMessage({ type: 'play', song, kind });
     } catch (err) { status('エラー: ' + err.message, true, kind); }
   }
-  async function stop() { if (node && loaded) { await resumeIfPaused(); node.port.postMessage({ type: 'stop' }); } }
-  async function fade() { if (node && loaded && playingSong >= 0) { await resumeIfPaused(); setPauseUi(true); node.port.postMessage({ type: 'fade' }); } }
+  function stop(kind) { if (node && loaded) node.port.postMessage({ type: 'stop', kind }); }
+  function fade(kind) { if (node && loaded && playingSong[kind] >= 0) node.port.postMessage({ type: 'fade', kind }); }
 
   function init() {
     const sel = $('bgmTrack');
@@ -270,25 +292,22 @@ if (typeof document !== 'undefined') (function () {
 
     $('bgmPlay').onclick = () => play('bgm');
     $('sfxPlay').onclick = () => play('sfx');
-    sel.onchange = () => { if (playingSong >= 0 && playingKind === 'bgm') play('bgm'); };
-    sfxSel.onchange = () => { if (playingSong >= 0 && playingKind === 'sfx') play('sfx'); };
-    $('bgmPause').onclick = togglePause;
-    $('sfxPause').onclick = togglePause;
-    // 一時停止中は AudioContext が止まっていてメッセージを処理できないため、先に再開してから送る
-    $('bgmStop').onclick = stop;
-    $('sfxStop').onclick = stop;
-    $('bgmFade').onclick = fade;
-    $('sfxFade').onclick = fade;
-    // 音量はブラウザの localStorage に保存して、リロード後も引き継ぐ
+    sel.onchange = () => { if (playingSong.bgm >= 0) play('bgm'); };
+    sfxSel.onchange = () => { if (playingSong.sfx >= 0) play('sfx'); };
+    $('bgmPause').onclick = () => togglePause('bgm');
+    $('sfxPause').onclick = () => togglePause('sfx');
+    $('bgmStop').onclick = () => stop('bgm');
+    $('sfxStop').onclick = () => stop('sfx');
+    $('bgmFade').onclick = () => fade('bgm');
+    $('sfxFade').onclick = () => fade('sfx');
+    // 音量はブラウザの localStorage に保存して、リロード後も引き継ぐ（BGM と効果音で独立）
     try {
-      const saved = localStorage.getItem(VOL_KEY);
-      if (saved !== null) {
-        const n = Number(saved);
-        if (Number.isFinite(n) && n >= 0 && n <= 200) {
-          $('bgmVol').value = String(n);
-          $('sfxVol').value = String(n);
-        }
+      for (const k of ['bgm', 'sfx']) {
+        const saved = localStorage.getItem(VOL_KEYS[k]);
+        const n = saved !== null ? Number(saved) : NaN;
+        if (Number.isFinite(n) && n >= 0 && n <= 200) $(k + 'Vol').value = String(n);
       }
+      if (localStorage.getItem(VOL_KEYS.sfx) === null) $('sfxVol').value = $('bgmVol').value;
     } catch (e) { /* 保存できない環境では無視 */ }
     $('bgmVol').oninput = () => applyVolume('bgmVol');
     $('sfxVol').oninput = () => applyVolume('sfxVol');
@@ -299,8 +318,9 @@ if (typeof document !== 'undefined') (function () {
 
   window.BgmPlayer = {
     setRom(bytes) {
-      rom = bytes; loaded = false; loading = null; playingSong = -1;
-      if (node) { resumeIfPaused().then(() => node.port.postMessage({ type: 'stop' })); }
+      rom = bytes; loaded = false; loading = null;
+      for (const k of ['bgm', 'sfx']) { playingSong[k] = -1; paused[k] = false; }
+      if (node && loaded) for (const k of ['bgm', 'sfx']) node.port.postMessage({ type: 'stop', kind: k });
       setEnabled(true);
       status('停止（ROM 読み込み済み）', false, 'bgm');
       status('停止（ROM 読み込み済み）', false, 'sfx');
